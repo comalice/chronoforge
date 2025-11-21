@@ -1,0 +1,332 @@
+version: "3.8"
+
+services:
+  # =============================================================================
+  # Storage Layer
+  # =============================================================================
+
+  minio:
+    image: minio/minio:latest
+    container_name: chronoforge-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # Console
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    networks:
+      - chronoforge
+
+  # =============================================================================
+  # Data Lake (Git-like versioning over S3)
+  # =============================================================================
+
+  lakefs:
+    image: treeverse/lakefs:1
+    container_name: chronoforge-lakefs
+    depends_on:
+      - postgres
+      - minio
+    ports:
+      - "8000:8000"
+    environment:
+      - LAKEFS_DATABASE_TYPE=postgres
+      - LAKEFS_DATABASE_POSTGRES_CONNECTION_STRING=postgres://chronoforge:chronoforge@postgres:5432/lakefs?sslmode=disable
+      - LAKEFS_BLOCKSTORE_TYPE=s3
+      - LAKEFS_BLOCKSTORE_S3_ENDPOINT=http://minio:9000
+      - LAKEFS_BLOCKSTORE_S3_FORCE_PATH_STYLE=true
+      - LAKEFS_BLOCKSTORE_S3_CREDENTIALS_ACCESS_KEY_ID=minioadmin
+      - LAKEFS_BLOCKSTORE_S3_CREDENTIALS_SECRET_ACCESS_KEY=minioadmin
+      - LAKEFS_AUTH_ENCRYPT_SECRET_KEY=chronoforge-secret-key-change-me
+      - LAKEFS_LOGGING_LEVEL=INFO
+    volumes:
+      - ./configs/lakefs:/etc/lakefs
+    healthcheck:
+      test: ["CMD", "lakefs", "doctor"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - chronoforge
+
+  # =============================================================================
+  # Metadata Database
+  # =============================================================================
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: chronoforge-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: chronoforge
+      POSTGRES_PASSWORD: chronoforge
+      POSTGRES_DB: chronoforge
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./configs/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chronoforge && psql -U chronoforge -d lakefs -c 'SELECT 1' || (psql -U chronoforge -c 'CREATE DATABASE lakefs' && psql -U chronoforge -c 'GRANT ALL PRIVILEGES ON DATABASE lakefs TO chronoforge')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - chronoforge
+
+  # =============================================================================
+  # Vector Database
+  # =============================================================================
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: chronoforge-qdrant
+    ports:
+      - "6333:6333"   # REST API
+      - "6334:6334"   # gRPC
+    volumes:
+      - qdrant_data:/qdrant/storage
+      - ./configs/qdrant/config.yaml:/qdrant/config/config.yaml
+    environment:
+      - QDRANT__LOG_LEVEL=INFO
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/6333'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - chronoforge
+
+  # =============================================================================
+  # Workflow Orchestration (Temporal)
+  # =============================================================================
+
+  temporal:
+    image: temporalio/auto-setup:1.24
+    container_name: chronoforge-temporal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "7233:7233"   # gRPC
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=chronoforge
+      - POSTGRES_PWD=chronoforge
+      - POSTGRES_SEEDS=postgres
+      - DYNAMIC_CONFIG_FILE_PATH=/etc/temporal/dynamicconfig/dynamicconfig.yaml
+    volumes:
+      - ./configs/temporal:/etc/temporal/dynamicconfig
+    healthcheck:
+      test: ["CMD-SHELL", "temporal workflow list --namespace default --address $(hostname -i):7233"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - chronoforge
+
+  temporal-ui:
+    image: temporalio/ui:latest
+    container_name: chronoforge-temporal-ui
+    depends_on:
+      - temporal
+    ports:
+      - "8080:8080"
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CORS_ORIGINS=http://localhost:3000
+    networks:
+      - chronoforge
+
+  # =============================================================================
+  # Embedding Server (TEI with NV-Embed-v2)
+  # =============================================================================
+
+  # NOTE: Requires GPU. Comment out if no GPU available.
+  # For CPU-only testing, use a smaller model or mock service.
+  tei:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.6
+    container_name: chronoforge-tei
+    ports:
+      - "8081:80"
+    environment:
+      - MODEL_ID=BAAI/bge-small-en-v1.5  # Placeholder - use NV-Embed-v2 in production
+    volumes:
+      - tei_cache:/data
+    # Uncomment for GPU support:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    networks:
+      - chronoforge
+
+  # =============================================================================
+  # Summarization Server (vLLM) - Optional, comment out if not needed
+  # =============================================================================
+
+  # vllm:
+  #   image: vllm/vllm-openai:latest
+  #   container_name: chronoforge-vllm
+  #   ports:
+  #     - "8082:8000"
+  #   environment:
+  #     - MODEL_NAME=Qwen/Qwen3-8B  # Use smaller model for testing
+  #   volumes:
+  #     - vllm_cache:/root/.cache/huggingface
+  #   deploy:
+  #     resources:
+  #       reservations:
+  #         devices:
+  #           - driver: nvidia
+  #             count: 1
+  #             capabilities: [gpu]
+  #   networks:
+  #     - chronoforge
+
+  # =============================================================================
+  # Application Layer
+  # =============================================================================
+
+  api:
+    build:
+      context: ../api
+      dockerfile: Dockerfile
+    container_name: chronoforge-api
+    depends_on:
+      - postgres
+      - qdrant
+      - temporal
+      - lakefs
+    ports:
+      - "8001:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://chronoforge:chronoforge@postgres:5432/chronoforge
+      - QDRANT_URL=http://qdrant:6333
+      - TEMPORAL_ADDRESS=temporal:7233
+      - LAKEFS_ENDPOINT=http://lakefs:8000
+      - LAKEFS_ACCESS_KEY=AKIAIOSFOLQUICKSTART
+      - LAKEFS_SECRET_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+      - TEI_URL=http://tei:80
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin
+    volumes:
+      - ../api:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    networks:
+      - chronoforge
+
+  # =============================================================================
+  # Temporal Workers
+  # =============================================================================
+
+  worker-ingestion:
+    build:
+      context: ../workers
+      dockerfile: Dockerfile
+    container_name: chronoforge-worker-ingestion
+    depends_on:
+      - temporal
+      - postgres
+      - qdrant
+      - lakefs
+      - minio
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://chronoforge:chronoforge@postgres:5432/chronoforge
+      - QDRANT_URL=http://qdrant:6333
+      - TEMPORAL_ADDRESS=temporal:7233
+      - LAKEFS_ENDPOINT=http://lakefs:8000
+      - LAKEFS_ACCESS_KEY=AKIAIOSFOLQUICKSTART
+      - LAKEFS_SECRET_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+      - TEI_URL=http://tei:80
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin
+      - WORKER_TYPE=ingestion
+    volumes:
+      - ../workers:/app
+      - worker_git_cache:/git-cache
+    command: python -m workers.main
+    networks:
+      - chronoforge
+
+  worker-eval:
+    build:
+      context: ../workers
+      dockerfile: Dockerfile
+    container_name: chronoforge-worker-eval
+    depends_on:
+      - temporal
+      - postgres
+      - qdrant
+      - lakefs
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://chronoforge:chronoforge@postgres:5432/chronoforge
+      - QDRANT_URL=http://qdrant:6333
+      - TEMPORAL_ADDRESS=temporal:7233
+      - LAKEFS_ENDPOINT=http://lakefs:8000
+      - LAKEFS_ACCESS_KEY=AKIAIOSFOLQUICKSTART
+      - LAKEFS_SECRET_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+      - TEI_URL=http://tei:80
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin
+      - WORKER_TYPE=eval
+    volumes:
+      - ../workers:/app
+      - /var/run/docker.sock:/var/run/docker.sock  # For sandbox containers
+    command: python -m workers.main
+    networks:
+      - chronoforge
+
+  # =============================================================================
+  # Frontend (Vite + React + Tailwind)
+  # =============================================================================
+
+  web:
+    build:
+      context: ../web
+      dockerfile: Dockerfile.dev
+    container_name: chronoforge-web
+    depends_on:
+      - api
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_URL=/api
+      - VITE_API_PROXY_TARGET=http://api:8000
+    volumes:
+      - ../web:/app
+      - /app/node_modules
+    command: npm run dev -- --host
+    networks:
+      - chronoforge
+
+# =============================================================================
+# Networks & Volumes
+# =============================================================================
+
+networks:
+  chronoforge:
+    driver: bridge
+
+volumes:
+  minio_data:
+  postgres_data:
+  qdrant_data:
+  tei_cache:
+  vllm_cache:
+  worker_git_cache:

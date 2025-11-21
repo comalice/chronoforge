@@ -1,0 +1,2 @@
+# LakeFS configuration directory
+# LakeFS is configured via environment variables in docker-compose.yml

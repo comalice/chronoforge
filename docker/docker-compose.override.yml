@@ -1,0 +1,72 @@
+# ============================================================================
+# Development Overrides for Docker Compose
+# ============================================================================
+# This file is automatically loaded by docker compose alongside docker-compose.yml
+# It adds development-specific configurations like health check dependencies
+# ============================================================================
+
+services:
+  # Wait for dependencies to be healthy before starting dependent services
+  lakefs:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  temporal:
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  temporal-ui:
+    depends_on:
+      temporal:
+        condition: service_healthy
+
+  api:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    # Enable Python debugging
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - PYTHONUNBUFFERED=1
+
+  worker-ingestion:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - PYTHONUNBUFFERED=1
+
+  worker-eval:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - PYTHONUNBUFFERED=1
+
+  web:
+    depends_on:
+      api:
+        condition: service_started
+    # Ensure Vite uses polling for file watching (for WSL2/Docker compatibility)
+    environment:
+      - CHOKIDAR_USEPOLLING=true

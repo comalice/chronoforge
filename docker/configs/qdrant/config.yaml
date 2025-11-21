@@ -1,0 +1,39 @@
+# Qdrant Configuration
+# https://qdrant.tech/documentation/guides/configuration/
+
+log_level: INFO
+
+storage:
+  # Storage path (mounted volume)
+  storage_path: /qdrant/storage
+
+  # Snapshots path
+  snapshots_path: /qdrant/snapshots
+
+  # Performance settings
+  performance:
+    max_search_threads: 0  # Auto-detect
+    max_optimization_threads: 0  # Auto-detect
+
+service:
+  # API settings
+  host: 0.0.0.0
+  http_port: 6333
+  grpc_port: 6334
+
+  # Enable CORS for local development
+  enable_cors: true
+
+# Collection defaults (can be overridden per-collection)
+collection:
+  # Replication is disabled for single-node setup
+  replication:
+    enabled: false
+
+  # Write-ahead log settings
+  wal:
+    wal_capacity_mb: 32
+    wal_segments_ahead: 0
+
+# Telemetry (disabled for privacy)
+telemetry_disabled: true

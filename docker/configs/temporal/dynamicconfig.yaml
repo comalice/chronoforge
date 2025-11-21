@@ -1,0 +1,36 @@
+# Temporal Dynamic Configuration
+# https://docs.temporal.io/references/dynamic-configuration
+
+# Frontend settings
+frontend.keepAliveMaxConnectionIdle:
+  - value: 5m
+frontend.keepAliveTime:
+  - value: 1m
+
+# History settings
+history.persistenceMaxQPS:
+  - value: 3000
+history.persistenceGlobalMaxQPS:
+  - value: 3000
+
+# Matching settings
+matching.numTaskqueueReadPartitions:
+  - value: 5
+matching.numTaskqueueWritePartitions:
+  - value: 5
+
+# Worker settings - allow longer running workflows for ingestion
+limit.maxIDLength:
+  - value: 1000
+system.enableActivityEagerExecution:
+  - value: true
+
+# Workflow execution limits
+limit.historyCount:
+  - value: 50000
+limit.historySize:
+  - value: 52428800  # 50MB
+
+# Retention period for closed workflows
+retention.enableCrossArchival:
+  - value: true
