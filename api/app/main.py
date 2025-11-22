@@ -6,7 +6,7 @@ from typing import AsyncGenerator
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import benchmarks, health, jobs, repos, search
+from app.routers import benchmarks, health, jobs, repos, search, mcp
 from app.services.database import init_db, close_db
 from app.services.qdrant import init_qdrant, close_qdrant
 from app.services.temporal import init_temporal, close_temporal
@@ -49,3 +49,4 @@ app.include_router(repos.router, prefix="/repos", tags=["Repositories"])
 app.include_router(benchmarks.router, prefix="/benchmarks", tags=["Benchmarks"])
 app.include_router(search.router, prefix="/search", tags=["Search"])
 app.include_router(jobs.router, prefix="/jobs", tags=["Jobs"])
+app.include_router(mcp.router, prefix="/mcp", tags=["MCP"])

@@ -1,0 +1,107 @@
+# ChronoForge Dev Assistant Mode
+# Minimal stack for local development with MCP tools
+#
+# Usage:
+#   docker compose -f docker/docker-compose.dev.yml up -d
+#
+# Services:
+#   - api: FastAPI with MCP endpoints
+#   - postgres: Metadata + symbols storage
+#   - qdrant: Vector embeddings
+#   - tei: Text embedding inference (requires GPU)
+
+services:
+  api:
+    build:
+      context: ../api
+      dockerfile: Dockerfile
+    container_name: chronoforge-api
+    ports:
+      - "8001:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://chronoforge:chronoforge@postgres:5432/chronoforge
+      - QDRANT_URL=http://qdrant:6333
+      - TEI_URL=http://tei:80
+      - GIT_CACHE_DIR=/git-cache
+      - TEMPORAL_ADDRESS=temporal:7233  # Optional, not used in dev mode
+    volumes:
+      - git-cache:/git-cache
+      - ../api:/app:ro  # Mount for hot reload (optional)
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    networks:
+      - chronoforge
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: chronoforge-postgres
+    environment:
+      POSTGRES_USER: chronoforge
+      POSTGRES_PASSWORD: chronoforge
+      POSTGRES_DB: chronoforge
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./configs/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    networks:
+      - chronoforge
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chronoforge"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: chronoforge-qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks:
+      - chronoforge
+    restart: unless-stopped
+
+  # TEI - Text Embeddings Inference
+  # Requires NVIDIA GPU with CUDA support
+  # If no GPU available, comment this out and use a remote embedding service
+  tei:
+    image: ghcr.io/huggingface/text-embeddings-inference:1.5
+    container_name: chronoforge-tei
+    command: --model-id nvidia/NV-Embed-v2 --port 80
+    ports:
+      - "8081:80"
+    volumes:
+      - tei-cache:/data
+    networks:
+      - chronoforge
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+
+networks:
+  chronoforge:
+    driver: bridge
+
+volumes:
+  git-cache:
+  postgres-data:
+  qdrant-data:
+  tei-cache:

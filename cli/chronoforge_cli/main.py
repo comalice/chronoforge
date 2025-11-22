@@ -3,7 +3,8 @@
 import click
 from rich.console import Console
 
-from chronoforge_cli.commands import repos, benchmarks, jobs, search
+from chronoforge_cli.commands import repos, benchmarks, jobs, search, config
+from chronoforge_cli.commands.mcp_serve import mcp_serve
 
 console = Console()
 
@@ -23,6 +24,10 @@ cli.add_command(repos.repos)
 cli.add_command(benchmarks.benchmarks)
 cli.add_command(jobs.jobs)
 cli.add_command(search.search)
+cli.add_command(config.config)
+
+# Register standalone commands
+cli.add_command(mcp_serve)
 
 
 @cli.command()

@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: list[str] = ["http://localhost:3000", "http://localhost:5173"]
 
+    # Git cache
+    git_cache_dir: str = "/git-cache"
+
     class Config:
         env_file = ".env"
         case_sensitive = False

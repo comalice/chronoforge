@@ -10,7 +10,8 @@
         venv install install-api install-workers install-cli install-web install-dev \
         setup reset nuke \
         cli cli-status cli-repos \
-        docs docs-build docs-clean install-docs
+        docs docs-build docs-clean install-docs \
+        dev-assist dev-assist-down dev-assist-logs dev-assist-status dev-assist-rebuild
 
 # Default target
 .DEFAULT_GOAL := help
@@ -27,6 +28,7 @@ BOLD := \033[1m
 ROOT_DIR := $(shell pwd)
 DOCKER_DIR := $(ROOT_DIR)/docker
 COMPOSE := docker compose -f $(DOCKER_DIR)/docker-compose.yml
+COMPOSE_DEV := docker compose -f $(DOCKER_DIR)/docker-compose.dev.yml
 
 # Python/Poetry settings
 VENV_DIR := $(ROOT_DIR)/.venv
@@ -46,17 +48,19 @@ help: ## Show this help message
 	@echo "$(CYAN)Quick Start:$(RESET)"
 	@echo "  $(GREEN)make setup$(RESET)      - First-time setup (creates .env, checks prereqs)"
 	@echo "  $(GREEN)make install$(RESET)    - Install all dependencies (Python + Node)"
-	@echo "  $(GREEN)make dev$(RESET)        - Start entire dev environment"
+	@echo "  $(GREEN)make dev$(RESET)        - Start entire dev environment (11 services)"
+	@echo "  $(GREEN)make dev-assist$(RESET) - Start dev assistant mode (4 services, MCP tools)"
 	@echo "  $(GREEN)make down$(RESET)       - Stop everything"
 	@echo "  $(GREEN)make docs$(RESET)       - Serve documentation at localhost:8000"
 	@echo ""
 	@echo "$(CYAN)Onboarding (run in order):$(RESET)"
 	@echo "  1. $(GREEN)make setup$(RESET)   - Configure environment"
 	@echo "  2. $(GREEN)make install$(RESET) - Install dependencies"
-	@echo "  3. $(GREEN)make dev$(RESET)     - Start services"
+	@echo "  3. $(GREEN)make dev$(RESET)     - Start full stack, OR"
+	@echo "     $(GREEN)make dev-assist$(RESET) - Start lightweight MCP stack"
 	@echo ""
 	@echo "$(CYAN)All Commands:$(RESET)"
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(GREEN)%-15s$(RESET) %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(GREEN)%-18s$(RESET) %s\n", $$1, $$2}'
 	@echo ""
 
 dev: _check-env up health ## Start dev environment (main command)
@@ -118,6 +122,53 @@ health: ## Check health of all services
 	@echo "$(CYAN)Checking service health...$(RESET)"
 	@echo ""
 	@$(ROOT_DIR)/scripts/health-check.sh
+
+# ============================================================================
+# DEV ASSISTANT MODE (lightweight MCP-powered stack)
+# ============================================================================
+
+dev-assist: _check-env ## Start dev assistant mode (minimal stack: API + Postgres + Qdrant + TEI)
+	@echo "$(CYAN)Starting Dev Assistant Mode...$(RESET)"
+	@$(COMPOSE_DEV) up -d
+	@echo ""
+	@echo "$(GREEN)$(BOLD)Dev Assistant Mode is ready!$(RESET)"
+	@echo ""
+	@echo "$(CYAN)Services:$(RESET)"
+	@echo "  API:          http://localhost:8001"
+	@echo "  API Docs:     http://localhost:8001/docs"
+	@echo "  Qdrant:       http://localhost:6333/dashboard"
+	@echo ""
+	@echo "$(CYAN)MCP Endpoints:$(RESET)"
+	@echo "  List tools:   GET  /mcp/tools"
+	@echo "  Call tool:    POST /mcp/tools/{name}  (with X-Repo-ID header)"
+	@echo ""
+	@echo "$(CYAN)Quick Start:$(RESET)"
+	@echo "  1. Add a repo:  curl -X POST localhost:8001/repos -H 'Content-Type: application/json' -d '{\"url\": \"https://github.com/owner/repo\"}'"
+	@echo "  2. Wait for indexing (check status at GET /repos/{id})"
+	@echo "  3. Use MCP tools with X-Repo-ID header"
+	@echo ""
+	@echo "$(CYAN)Commands:$(RESET)"
+	@echo "  make dev-assist-logs   - View logs"
+	@echo "  make dev-assist-down   - Stop services"
+	@echo "  make dev-assist-status - Check container status"
+	@echo ""
+
+dev-assist-down: ## Stop dev assistant mode
+	@echo "$(CYAN)Stopping Dev Assistant Mode...$(RESET)"
+	@$(COMPOSE_DEV) down
+	@echo "$(GREEN)Dev Assistant Mode stopped.$(RESET)"
+
+dev-assist-logs: ## View dev assistant logs
+	@$(COMPOSE_DEV) logs -f
+
+dev-assist-status: ## Show status of dev assistant containers
+	@echo "$(CYAN)Dev Assistant Container Status:$(RESET)"
+	@$(COMPOSE_DEV) ps
+
+dev-assist-rebuild: ## Rebuild dev assistant API image
+	@echo "$(CYAN)Rebuilding Dev Assistant API...$(RESET)"
+	@$(COMPOSE_DEV) build --no-cache api
+	@echo "$(GREEN)Rebuild complete. Run 'make dev-assist' to start.$(RESET)"
 
 # ============================================================================
 # BUILD COMMANDS

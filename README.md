@@ -4,21 +4,64 @@
 
 ChronoForge is a self-hosted platform that enables automatic bug triage by placing AI agents in historical bug contexts—before fixes were applied. It ingests your codebase, GitHub issues, and PRs, then provides a "time machine" API that returns only information available at any given point in history.
 
-## Quick Start
+## Two Modes
+
+| Mode | Use Case | Services | Command |
+|------|----------|----------|---------|
+| **Dev Assistant** | Power up your LLM with MCP tools for a repo you're working on | 4 containers | `make dev-assist` |
+| **Full Stack** | Complete evaluation platform with Temporal workflows | 11 containers | `make dev` |
+
+## Quick Start: Dev Assistant Mode
+
+The fastest way to supercharge your AI coding assistant:
 
 ```bash
 # First-time setup
 make setup
 
-# Start everything
+# Start lightweight stack (API + Postgres + Qdrant + TEI)
+make dev-assist
+
+# Add your repository
+chronoforge repos add https://github.com/owner/repo
+
+# Watch indexing progress
+chronoforge repos show <id> --watch
+
+# Get MCP config for your client
+chronoforge config mcp --client claude-desktop --repo owner/repo
+```
+
+After indexing, your LLM has access to 8 powerful tools:
+- `search` - Semantic search across code, issues, PRs
+- `read` - Read file content with line numbers
+- `list` - Browse directory structure
+- `symbol` - Find definitions + call relationships
+- `outline` - File structure overview
+- `log` / `diff` - Git history exploration
+- `issue` - GitHub issue/PR details
+
+### Dev Assistant Services
+
+| Service | URL | Description |
+|---------|-----|-------------|
+| **API** | http://localhost:8001 | REST + MCP API |
+| **API Docs** | http://localhost:8001/docs | Interactive Swagger docs |
+| **Qdrant** | http://localhost:6333/dashboard | Vector DB admin |
+
+## Quick Start: Full Stack Mode
+
+For the complete evaluation platform with workflow orchestration:
+
+```bash
+# First-time setup
+make setup
+
+# Start everything (11 services)
 make dev
 ```
 
-That's it. The entire development environment spins up with a single command.
-
-## What You Get
-
-After `make dev`, these services are available:
+### Full Stack Services
 
 | Service | URL | Description |
 |---------|-----|-------------|
@@ -63,8 +106,15 @@ After `make dev`, these services are available:
 ## Development Commands
 
 ```bash
-# === Lifecycle ===
-make dev          # Start everything
+# === Dev Assistant Mode (Lightweight) ===
+make dev-assist         # Start 4-container stack
+make dev-assist-down    # Stop dev assistant
+make dev-assist-logs    # View logs
+make dev-assist-status  # Container status
+make dev-assist-rebuild # Rebuild API image
+
+# === Full Stack Mode ===
+make dev          # Start everything (11 services)
 make down         # Stop everything
 make restart      # Restart all services
 make status       # Show container status
@@ -133,9 +183,10 @@ make nuke         # Remove everything (nuclear option)
 │   └── chronoforge_cli/
 │
 ├── docker/
-│   ├── docker-compose.yml
-│   ├── docker-compose.override.yml  # Dev-specific config
-│   └── configs/         # Service configs
+│   ├── docker-compose.yml           # Full stack (11 services)
+│   ├── docker-compose.dev.yml       # Dev assistant mode (4 services)
+│   ├── docker-compose.override.yml  # Dev-specific overrides
+│   └── configs/                     # Service configs
 │
 ├── scripts/
 │   ├── dev-setup.sh     # First-time setup
@@ -175,18 +226,89 @@ On first run, LakeFS requires initial setup:
 
 ## CLI Usage
 
-The ChronoForge CLI provides quick access to common operations:
+Install the CLI for repository management and MCP configuration:
 
 ```bash
-# Check system status
-make cli-status
-
-# List repositories
-make cli-repos
-
-# Or use directly
-cd cli && python -m chronoforge_cli.main --help
+make install-cli
+# or: pip install -e ./cli
 ```
+
+### Repository Management
+
+```bash
+chronoforge repos list              # List all repos with status
+chronoforge repos add <github-url>  # Add and index a repo
+chronoforge repos show <id>         # Show repo details
+chronoforge repos show <id> -w      # Watch indexing progress
+chronoforge repos sync <id>         # Re-index (dev-assist mode)
+chronoforge repos delete <id>       # Remove a repo
+```
+
+### Configuration
+
+```bash
+chronoforge config init             # Interactive quickstart wizard
+chronoforge config show             # Show current settings
+chronoforge config env              # Output example .env file
+chronoforge config mcp              # MCP config (auto-detects repos)
+```
+
+### MCP Client Configuration
+
+Generate config for your MCP client:
+
+```bash
+# For Claude Desktop
+chronoforge config mcp --client claude-desktop --repo owner/repo
+
+# For Cursor
+chronoforge config mcp --client cursor --repo owner/repo
+
+# Raw HTTP endpoints
+chronoforge config mcp --client http --repo owner/repo
+```
+
+### MCP Stdio Server
+
+For clients that use stdio transport (Claude Desktop, Cursor):
+
+```bash
+chronoforge mcp-serve --repo owner/repo
+```
+
+This bridges the MCP protocol to the ChronoForge HTTP API. Example Claude Desktop config:
+
+```json
+{
+  "mcpServers": {
+    "chronoforge": {
+      "command": "chronoforge",
+      "args": ["mcp-serve", "--repo", "owner/repo"]
+    }
+  }
+}
+```
+
+### Other Commands
+
+```bash
+chronoforge status                  # Check API health
+chronoforge search "query"          # Search across repos
+chronoforge --help                  # Full command list
+```
+
+## Requirements
+
+### Dev Assistant Mode
+- Docker with Compose v2
+- NVIDIA GPU with CUDA (for TEI embeddings) OR use a remote embedding service
+- ~8GB RAM recommended
+
+### Full Stack Mode
+- Everything above, plus:
+- ~16GB RAM recommended (more services)
+
+> **Note:** If you don't have a GPU, you can comment out the `tei` service in `docker-compose.dev.yml` and configure a remote embedding endpoint in your `.env`.
 
 ## Troubleshooting
 

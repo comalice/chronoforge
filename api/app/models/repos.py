@@ -31,6 +31,8 @@ class RepoBase(BaseModel):
     default_branch: str
     last_ingested_commit: str | None = None
     lakefs_repo_name: str | None = None
+    git_path: str | None = None
+    status: str = "pending"
     created_at: datetime
     updated_at: datetime
 
